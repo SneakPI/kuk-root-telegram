@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- kuk-root: Mini-App fuer @kuk_notification_bot (Quelle: Hub 08 Gedaechtnis/Werkzeuge/privat-kuk-server/root-bot/web).
+     Enthaelt kein Geheimnis. Gibt das im Handy gesicherte Geheimnis nur nach Fingerabdruck frei und schickt
+     bei "root" nur HMAC-SHA256(Geheimnis, "root|nonce|minuten") an den Bot. -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kuk-root</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; text-align: center;
+         background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000); }
+  h1 { font-size: 20px; margin: 8px 0 16px; }
+  button { font-size: 18px; padding: 14px 24px; border: 0; border-radius: 10px; width: 100%; margin-top: 12px;
+           background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); }
+  #info { margin-top: 16px; min-height: 1.5em; }
+</style>
+</head>
+<body>
+<h1 id="titel">kuk-server</h1>
+<button id="los" disabled>Bitte warten …</button>
+<button id="einst" hidden>Biometrie-Einstellungen öffnen</button>
+<div id="info"></div>
+<script>
+const tg = window.Telegram.WebApp, bm = tg.BiometricManager;
+const q = new URLSearchParams(location.search), art = q.get("a"), n = q.get("n") || "", m = q.get("m") || "";
+const los = document.getElementById("los"), einst = document.getElementById("einst");
+const info = t => { document.getElementById("info").textContent = t; };
+tg.ready(); tg.expand();
+
+if (art === "root") document.getElementById("titel").textContent = "Root für claude: " + m + " Minuten";
+else if (art === "anmelden") document.getElementById("titel").textContent = "Handy anmelden";
+else { info("Bitte über den Knopf im Bot öffnen."); }
+
+function hex(buf) { return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join(""); }
+
+async function hmacHex(key, msg) {
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey("raw", enc.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", k, enc.encode(msg)));
+}
+
+function zugriff(weiter) {
+  if (bm.isAccessGranted) return weiter();
+  if (bm.isAccessRequested) { einst.hidden = false; return info("Biometrie für den Bot nicht erlaubt."); }
+  bm.requestAccess({ reason: "Freigabe für den kuk-server" }, ok => ok ? weiter() : info("Nicht erlaubt."));
+}
+
+function rootFreigeben() {
+  if (!bm.isBiometricTokenSaved) return info("Dieses Handy ist nicht angemeldet (/root_anmelden).");
+  bm.authenticate({ reason: "Root für claude, " + m + " Minuten" }, async (ok, token) => {
+    if (!ok || !token) return info("Fingerabdruck abgebrochen.");
+    const h = await hmacHex(token, "root|" + n + "|" + m);
+    tg.sendData(JSON.stringify({ a: "root", n: n, m: Number(m), h: h }));
+  });
+}
+
+function anmelden() {
+  const s = hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
+  bm.updateBiometricToken(s, ok => {
+    if (!ok) return info("Speichern fehlgeschlagen.");
+    bm.authenticate({ reason: "Anmeldung bestätigen" }, (ok2, token) => {
+      if (!ok2 || token !== s) return info("Bestätigung fehlgeschlagen.");
+      tg.sendData(JSON.stringify({ a: "anmelden", n: n, s: s, d: bm.deviceId }));
+    });
+  });
+}
+
+bm.init(() => {
+  if (!bm.isBiometricAvailable) { los.textContent = "Kein Fingerabdruck verfügbar"; return info("Telegram meldet keine Biometrie."); }
+  if (art !== "root" && art !== "anmelden") return;
+  los.disabled = false;
+  los.textContent = art === "root" ? "Mit Fingerabdruck freigeben" : "Anmelden mit Fingerabdruck";
+  los.onclick = () => zugriff(art === "root" ? rootFreigeben : anmelden);
+});
+einst.onclick = () => bm.openSettings();
+</script>
+</body>
+</html>
