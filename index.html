@@ -21,12 +21,19 @@
 <h1 id="titel">kuk-server</h1>
 <button id="los" disabled>Bitte warten …</button>
 <button id="einst" hidden>Biometrie-Einstellungen öffnen</button>
+<button id="zu">Schließen</button>
 <div id="info"></div>
+<pre id="log" style="text-align:left;font-size:12px;white-space:pre-wrap;opacity:.8"></pre>
 <script>
 const tg = window.Telegram.WebApp, bm = tg.BiometricManager;
 const q = new URLSearchParams(location.search), art = q.get("a"), n = q.get("n") || "", m = q.get("m") || "";
 const los = document.getElementById("los"), einst = document.getElementById("einst");
-const info = t => { document.getElementById("info").textContent = t; };
+const log = t => { document.getElementById("log").textContent += new Date().toISOString().slice(17,23) + " " + t + "\n"; };
+const info = t => { document.getElementById("info").textContent = t; log("INFO " + t); };
+const zustand = w => log(w + ": inited=" + bm.isInited + " avail=" + bm.isBiometricAvailable + " typ=" + bm.biometricType + " gefragt=" + bm.isAccessRequested + " erlaubt=" + bm.isAccessGranted + " token=" + bm.isBiometricTokenSaved);
+window.onerror = (e) => log("JS-FEHLER " + e);
+log("Telegram " + tg.platform + " v" + tg.version + " a=" + art + " m=" + m + " n=" + (n ? "ok" : "fehlt"));
+document.getElementById("zu").onclick = () => tg.close();
 tg.ready(); tg.expand();
 
 if (art === "root") document.getElementById("titel").textContent = "Root für claude: " + m + " Minuten";
@@ -42,6 +49,7 @@ async function hmacHex(key, msg) {
 }
 
 function zugriff(weiter) {
+  zustand("zugriff");
   if (bm.isAccessGranted) return weiter();
   if (bm.isAccessRequested) { einst.hidden = false; return info("Biometrie für den Bot nicht erlaubt."); }
   bm.requestAccess({ reason: "Freigabe für den kuk-server" }, ok => ok ? weiter() : info("Nicht erlaubt."));
@@ -49,9 +57,13 @@ function zugriff(weiter) {
 
 function rootFreigeben() {
   if (!bm.isBiometricTokenSaved) return info("Dieses Handy ist nicht angemeldet (/root_anmelden).");
+  log("authenticate …");
+  const uhr = setTimeout(() => log("5 s keine Antwort von authenticate"), 5000);
   bm.authenticate({ reason: "Root für claude, " + m + " Minuten" }, async (ok, token) => {
+    clearTimeout(uhr); log("authenticate: ok=" + ok + " token=" + (token ? "ja" : "nein"));
     if (!ok || !token) return info("Fingerabdruck abgebrochen.");
     const h = await hmacHex(token, "root|" + n + "|" + m);
+    log("sendData");
     tg.sendData(JSON.stringify({ a: "root", n: n, m: Number(m), h: h }));
   });
 }
@@ -68,13 +80,17 @@ function anmelden() {
 }
 
 bm.init(() => {
+  zustand("init");
   if (!bm.isBiometricAvailable) { los.textContent = "Kein Fingerabdruck verfügbar"; return info("Telegram meldet keine Biometrie."); }
   if (art !== "root" && art !== "anmelden") return;
   los.disabled = false;
   los.textContent = art === "root" ? "Mit Fingerabdruck freigeben" : "Anmelden mit Fingerabdruck";
-  los.onclick = () => zugriff(art === "root" ? rootFreigeben : anmelden);
+  los.onclick = () => { log("Knopf"); zugriff(art === "root" ? rootFreigeben : anmelden); };
+  void 0; const _alt = () => zugriff(art === "root" ? rootFreigeben : anmelden);
 });
 einst.onclick = () => bm.openSettings();
+tg.onEvent("biometricAuthRequested", e => log("Ereignis biometricAuthRequested ok=" + e.isAuthenticated));
+tg.onEvent("biometricManagerUpdated", () => zustand("Ereignis update"));
 </script>
 </body>
 </html>
