@@ -33,7 +33,8 @@ const info = t => { document.getElementById("info").textContent = t; log("INFO "
 const zustand = w => log(w + ": inited=" + bm.isInited + " avail=" + bm.isBiometricAvailable + " typ=" + bm.biometricType + " gefragt=" + bm.isAccessRequested + " erlaubt=" + bm.isAccessGranted + " token=" + bm.isBiometricTokenSaved);
 window.onerror = (e) => log("JS-FEHLER " + e);
 log("Telegram " + tg.platform + " v" + tg.version + " a=" + art + " m=" + m + " n=" + (n ? "ok" : "fehlt"));
-document.getElementById("zu").onclick = () => tg.close();
+document.getElementById("zu").onclick = () => (art === "root" || art === "anmelden") && n
+  ? tg.sendData(JSON.stringify({ a: "abbrechen", n: n })) : tg.close();
 tg.ready(); tg.expand();
 
 if (art === "root") document.getElementById("titel").textContent = "Root für claude: " + m + " Minuten";
